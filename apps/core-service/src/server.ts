@@ -1,10 +1,11 @@
 import { env } from "./config/env";
 import { logger } from "@revanta/logger";
 import app from "./app";
+import { connectDatabase, disconnectDatabase } from "./config/database";
 
 const startServer = async (): Promise<void> => {
-  // Step 1 (Prisma) adds: await connectDatabase();
-  // Later: seeds, cron jobs.
+  await connectDatabase();
+  // Later: cron jobs.
 
   const server = app.listen(env.PORT, "0.0.0.0", () => {
     logger.info(`core-service listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
@@ -12,7 +13,10 @@ const startServer = async (): Promise<void> => {
 
   const shutdown = (signal: string) => {
     logger.info(`${signal} received, shutting down`);
-    server.close(() => process.exit(0));
+    server.close(async () => {
+      await disconnectDatabase();
+      process.exit(0);
+    });
     setTimeout(() => process.exit(1), 10_000).unref();
   };
   process.on("SIGINT", () => shutdown("SIGINT"));

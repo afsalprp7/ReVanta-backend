@@ -1,0 +1,675 @@
+// Re-Vanta database schema (v1). See PLAN.tech.md §5.
+// Conventions: TS names are camelCase, DB tables/columns are snake_case (@map / @@map).
+// IDs are UUID v7 (time-ordered, good for indexes). Money in rupees uses Decimal(10,2);
+// subscription prices use integer paise (what Razorpay expects).
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  moduleFormat    = "cjs"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [postgis]
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum UserRole {
+  SELLER
+  LOCAL_SHOP
+  WHOLESALER
+  INVESTOR
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  VERIFIER
+  SUPPORT
+}
+
+enum OtpPurpose {
+  USER_LOGIN
+  ADMIN_LOGIN
+}
+
+enum ShopType {
+  LOCAL_SHOP
+  WHOLESALER
+}
+
+enum Unit {
+  KG
+  ITEM
+  TONNE
+}
+
+enum Market {
+  LOCAL
+  BULK
+}
+
+enum ListingMode {
+  OFFERS
+  AUCTION
+}
+
+enum ListingStatus {
+  OPEN
+  ACCEPTED
+  PICKED_UP
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ContactChannel {
+  WHATSAPP
+  CALL
+}
+
+enum ReportTargetType {
+  USER
+  SHOP
+  LISTING
+  REVIEW
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+enum PlanCode {
+  TRIAL
+  BASIC
+  PRO
+  WHOLESALE
+}
+
+enum PlanInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  EXPIRED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  CREATED
+  CAPTURED
+  FAILED
+  REFUNDED
+}
+
+enum JoinRequestStatus {
+  NEW
+  CONTACTED
+  APPROVED
+  REJECTED
+}
+
+enum InvestorFocus {
+  VEHICLE
+  GODOWN
+  MACHINERY
+  EXPANSION
+}
+
+enum InvestmentRequestStatus {
+  PENDING_REVIEW
+  LIVE
+  CLOSED
+  REJECTED
+}
+
+enum InterestStatus {
+  SENT
+  ACCEPTED
+  DECLINED
+}
+
+// ───────────────────────── Accounts & auth ─────────────────────────
+
+model User {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  email            String        @unique
+  name             String?
+  phone            String?
+  whatsappEnabled  Boolean       @default(true) @map("whatsapp_enabled")
+  district         String?
+  location         Unsupported("geography(Point,4326)")?
+  roles            UserRole[]    @default([SELLER])
+  status           AccountStatus @default(ACTIVE)
+  createdByAdminId String?       @map("created_by_admin_id") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  createdByAdmin      Admin?             @relation("AdminCreatedUsers", fields: [createdByAdminId], references: [id], onDelete: SetNull)
+  refreshTokens       RefreshToken[]
+  shops               Shop[]
+  listings            Listing[]
+  contactClicksSent   ContactClick[]     @relation("ContactFrom")
+  contactClicksRecv   ContactClick[]     @relation("ContactTo")
+  reviews             Review[]
+  reports             Report[]
+  investorProfile     InvestorProfile?
+  investorInterests   InvestorInterest[]
+  joinRequestsCreated JoinRequest[]      @relation("JoinRequestCreatedUser")
+
+  @@index([location], type: Gist)
+  @@map("users")
+}
+
+model OtpCode {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  email     String
+  purpose   OtpPurpose
+  codeHash  String     @map("code_hash")
+  attempts  Int        @default(0)
+  expiresAt DateTime   @map("expires_at")
+  usedAt    DateTime?  @map("used_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  @@index([email, purpose, createdAt])
+  @@index([expiresAt])
+  @@map("otp_codes")
+}
+
+/// Belongs to either a user or an admin (exactly one is set).
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String?   @map("user_id") @db.Uuid
+  adminId   String?   @map("admin_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id") @db.Uuid
+  userAgent String?   @map("user_agent")
+  ip        String?
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user  User?  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  admin Admin? @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+  @@index([adminId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Admin {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  email          String        @unique
+  name           String
+  passwordHash   String        @map("password_hash")
+  role           AdminRole     @default(SUPPORT)
+  status         AccountStatus @default(ACTIVE)
+  failedLogins   Int           @default(0) @map("failed_logins")
+  lockedUntil    DateTime?     @map("locked_until")
+  lastLoginAt    DateTime?     @map("last_login_at")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  refreshTokens      RefreshToken[]
+  createdUsers       User[]              @relation("AdminCreatedUsers")
+  ipAllowlistAdded   AdminIpAllowlist[]
+  auditLogs          AuditLog[]
+  shopsVerified      Shop[]              @relation("ShopVerifiedBy")
+  reportsHandled     Report[]
+  joinRequests       JoinRequest[]
+  investmentReviews  InvestmentRequest[]
+
+  @@map("admins")
+}
+
+model AdminIpAllowlist {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ipOrCidr  String   @unique @map("ip_or_cidr")
+  label     String?
+  addedById String?  @map("added_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  addedBy Admin? @relation(fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@map("admin_ip_allowlist")
+}
+
+/// Append-only: never updated or deleted by the app.
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  adminId    String?  @map("admin_id") @db.Uuid
+  action     String
+  targetType String?  @map("target_type")
+  targetId   String?  @map("target_id")
+  details    Json?
+  ip         String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  admin Admin? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([adminId, createdAt])
+  @@index([targetType, targetId])
+  @@map("audit_logs")
+}
+
+// ─────────────────────────────── Shops ───────────────────────────────
+
+model Shop {
+  id              String                                @id @default(uuid(7)) @db.Uuid
+  ownerId         String                                @map("owner_id") @db.Uuid
+  type            ShopType
+  name            String
+  address         String
+  district        String
+  location        Unsupported("geography(Point,4326)")
+  serviceRadiusKm Int                                   @default(10) @map("service_radius_km")
+  hasVehicle      Boolean                               @default(false) @map("has_vehicle")
+  vehicleTypes    String[]                              @map("vehicle_types")
+  workingHours    Json?                                 @map("working_hours")
+  showPhone       Boolean                               @default(true) @map("show_phone")
+  verified        Boolean                               @default(false)
+  verifiedById    String?                               @map("verified_by") @db.Uuid
+  verifiedAt      DateTime?                             @map("verified_at")
+  ratingAvg       Decimal                               @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount     Int                                   @default(0) @map("rating_count")
+  createdAt       DateTime                              @default(now()) @map("created_at")
+  updatedAt       DateTime                              @updatedAt @map("updated_at")
+
+  owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  verifiedBy         Admin?              @relation("ShopVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  materials          ShopMaterial[]
+  wholesalerDetails  WholesalerDetails?
+  photos             ShopPhoto[]
+  listings           Listing[]
+  offers             Offer[]
+  contactClicks      ContactClick[]
+  reviews            Review[]
+  subscriptions      Subscription[]
+  investmentRequests InvestmentRequest[]
+
+  @@index([location], type: Gist)
+  @@index([ownerId])
+  @@index([district, type, verified])
+  @@map("shops")
+}
+
+model ShopMaterial {
+  shopId       String   @map("shop_id") @db.Uuid
+  categoryId   String   @map("category_id") @db.Uuid
+  pricePerUnit Decimal? @map("price_per_unit") @db.Decimal(10, 2)
+  unit         Unit     @default(KG)
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  shop     Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@id([shopId, categoryId])
+  @@index([categoryId])
+  @@map("shop_materials")
+}
+
+model WholesalerDetails {
+  shopId          String   @id @map("shop_id") @db.Uuid
+  godownAddress   String?  @map("godown_address")
+  minQuantityKg   Int?     @map("min_quantity_kg")
+  truckCapacityKg Int?     @map("truck_capacity_kg")
+  districts       String[]
+  paymentTerms    String?  @map("payment_terms")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@map("wholesaler_details")
+}
+
+model ShopPhoto {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  shopId    String   @map("shop_id") @db.Uuid
+  url       String
+  publicId  String   @map("public_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@map("shop_photos")
+}
+
+// ──────────────────────────── Marketplace ────────────────────────────
+
+model Category {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  slug      String   @unique
+  nameEn    String   @map("name_en")
+  nameMl    String   @map("name_ml")
+  parentId  String?  @map("parent_id") @db.Uuid
+  unit      Unit     @default(KG)
+  sortOrder Int      @default(0) @map("sort_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  parent        Category?      @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children      Category[]     @relation("CategoryTree")
+  shopMaterials ShopMaterial[]
+  priceBoard    PriceBoard[]
+  listings      Listing[]
+
+  @@map("categories")
+}
+
+model PriceBoard {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  district   String
+  minPrice   Decimal  @map("min_price") @db.Decimal(10, 2)
+  maxPrice   Decimal  @map("max_price") @db.Decimal(10, 2)
+  date       DateTime @db.Date
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, district, date])
+  @@map("price_board")
+}
+
+model Listing {
+  id           String                                @id @default(uuid(7)) @db.Uuid
+  /// Short human code shown to users, e.g. RV1234
+  code         Int                                   @unique @default(autoincrement())
+  sellerId     String                                @map("seller_id") @db.Uuid
+  shopId       String?                               @map("shop_id") @db.Uuid
+  market       Market                                @default(LOCAL)
+  mode         ListingMode                           @default(OFFERS)
+  categoryId   String                                @map("category_id") @db.Uuid
+  title        String
+  description  String?
+  approxWeight Decimal?                              @map("approx_weight") @db.Decimal(10, 2)
+  unit         Unit                                  @default(KG)
+  grade        String?
+  location     Unsupported("geography(Point,4326)")
+  district     String
+  pickupTime   String?                               @map("pickup_time")
+  status       ListingStatus                         @default(OPEN)
+  expiresAt    DateTime                              @map("expires_at")
+  createdAt    DateTime                              @default(now()) @map("created_at")
+  updatedAt    DateTime                              @updatedAt @map("updated_at")
+
+  seller        User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  shop          Shop?          @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  category      Category       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  photos        ListingPhoto[]
+  offers        Offer[]
+  deals         Deal[]
+  contactClicks ContactClick[]
+
+  @@index([location], type: Gist)
+  @@index([sellerId, status])
+  @@index([market, status, district])
+  @@index([expiresAt])
+  @@map("listings")
+}
+
+/// Max 2 per listing: unique (listing_id, position) + CHECK position IN (0,1) in the migration.
+model ListingPhoto {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  listingId String   @map("listing_id") @db.Uuid
+  url       String
+  publicId  String   @map("public_id")
+  position  Int      @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at")
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([listingId, position])
+  @@map("listing_photos")
+}
+
+model Offer {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  listingId String      @map("listing_id") @db.Uuid
+  shopId    String      @map("shop_id") @db.Uuid
+  price     Decimal     @db.Decimal(10, 2)
+  note      String?
+  status    OfferStatus @default(PENDING)
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  shop    Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  deal    Deal?
+
+  @@index([listingId, status])
+  @@index([shopId, status])
+  @@map("offers")
+}
+
+model Deal {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  listingId       String    @map("listing_id") @db.Uuid
+  offerId         String    @unique @map("offer_id") @db.Uuid
+  finalWeight     Decimal?  @map("final_weight") @db.Decimal(10, 2)
+  finalPrice      Decimal?  @map("final_price") @db.Decimal(10, 2)
+  sellerConfirmed Boolean   @default(false) @map("seller_confirmed")
+  completedAt     DateTime? @map("completed_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  offer   Offer   @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  review  Review?
+
+  @@index([listingId])
+  @@map("deals")
+}
+
+model ContactClick {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  fromUserId String         @map("from_user_id") @db.Uuid
+  toUserId   String         @map("to_user_id") @db.Uuid
+  shopId     String?        @map("shop_id") @db.Uuid
+  listingId  String?        @map("listing_id") @db.Uuid
+  channel    ContactChannel
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  fromUser User     @relation("ContactFrom", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser   User     @relation("ContactTo", fields: [toUserId], references: [id], onDelete: Cascade)
+  shop     Shop?    @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  listing  Listing? @relation(fields: [listingId], references: [id], onDelete: SetNull)
+
+  @@index([toUserId, createdAt])
+  @@index([shopId, createdAt])
+  @@index([listingId])
+  @@map("contact_clicks")
+}
+
+model Review {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  dealId     String   @unique @map("deal_id") @db.Uuid
+  reviewerId String   @map("reviewer_id") @db.Uuid
+  shopId     String   @map("shop_id") @db.Uuid
+  /// 1-5, enforced by CHECK in the migration
+  rating     Int      @db.SmallInt
+  comment    String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  deal     Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  reviewer User @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  shop     Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId, createdAt])
+  @@map("reviews")
+}
+
+model Report {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  reporterId  String           @map("reporter_id") @db.Uuid
+  targetType  ReportTargetType @map("target_type")
+  targetId    String           @map("target_id") @db.Uuid
+  reason      String
+  status      ReportStatus     @default(OPEN)
+  handledById String?          @map("handled_by") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  reporter  User   @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  handledBy Admin? @relation(fields: [handledById], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@map("reports")
+}
+
+// ─────────────────────────── Subscriptions ───────────────────────────
+
+model Plan {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  code       PlanCode     @unique
+  name       String
+  pricePaise Int          @map("price_paise")
+  interval   PlanInterval @default(MONTHLY)
+  features   Json         @default("{}")
+  active     Boolean      @default(true)
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                     String             @id @default(uuid(7)) @db.Uuid
+  shopId                 String             @map("shop_id") @db.Uuid
+  planId                 String             @map("plan_id") @db.Uuid
+  status                 SubscriptionStatus
+  razorpaySubscriptionId String?            @unique @map("razorpay_subscription_id")
+  currentPeriodEnd       DateTime           @map("current_period_end")
+  createdAt              DateTime           @default(now()) @map("created_at")
+  updatedAt              DateTime           @updatedAt @map("updated_at")
+
+  shop     Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  plan     Plan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments Payment[]
+
+  @@index([shopId, status])
+  @@index([status, currentPeriodEnd])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id                String        @id @default(uuid(7)) @db.Uuid
+  subscriptionId    String        @map("subscription_id") @db.Uuid
+  razorpayPaymentId String        @unique @map("razorpay_payment_id")
+  amountPaise       Int           @map("amount_paise")
+  status            PaymentStatus
+  raw               Json?
+  createdAt         DateTime      @default(now()) @map("created_at")
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  @@index([subscriptionId])
+  @@map("payments")
+}
+
+// ───────────────────── Join requests & investors ─────────────────────
+
+model JoinRequest {
+  id            String            @id @default(uuid(7)) @db.Uuid
+  name          String
+  phone         String
+  email         String?
+  district      String
+  experience    String?
+  hasVehicle    Boolean           @default(false) @map("has_vehicle")
+  wantsType     ShopType          @map("wants_type")
+  planNotes     String?           @map("plan_notes")
+  needsInvestor Boolean           @default(false) @map("needs_investor")
+  status        JoinRequestStatus @default(NEW)
+  assignedToId  String?           @map("assigned_to") @db.Uuid
+  notes         String?
+  createdUserId String?           @map("created_user_id") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  assignedTo  Admin? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdUser User?  @relation("JoinRequestCreatedUser", fields: [createdUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@map("join_requests")
+}
+
+model InvestorProfile {
+  userId    String          @id @map("user_id") @db.Uuid
+  firmName  String?         @map("firm_name")
+  minAmount Int?            @map("min_amount")
+  maxAmount Int?            @map("max_amount")
+  districts String[]
+  focus     InvestorFocus[]
+  bio       String?
+  verified  Boolean         @default(false)
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("investor_profiles")
+}
+
+model InvestmentRequest {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  shopId          String                  @map("shop_id") @db.Uuid
+  amount          Int
+  purpose         InvestorFocus
+  details         String?
+  monthlyVolumeKg Int?                    @map("monthly_volume_kg")
+  status          InvestmentRequestStatus @default(PENDING_REVIEW)
+  reviewedById    String?                 @map("reviewed_by") @db.Uuid
+  createdAt       DateTime                @default(now()) @map("created_at")
+  updatedAt       DateTime                @updatedAt @map("updated_at")
+
+  shop       Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  reviewedBy Admin?             @relation(fields: [reviewedById], references: [id], onDelete: SetNull)
+  interests  InvestorInterest[]
+
+  @@index([status, createdAt])
+  @@index([shopId])
+  @@map("investment_requests")
+}
+
+/// Contact details are shared only after status = ACCEPTED.
+model InvestorInterest {
+  id                  String         @id @default(uuid(7)) @db.Uuid
+  investmentRequestId String         @map("investment_request_id") @db.Uuid
+  investorId          String         @map("investor_id") @db.Uuid
+  message             String?
+  status              InterestStatus @default(SENT)
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  investmentRequest InvestmentRequest @relation(fields: [investmentRequestId], references: [id], onDelete: Cascade)
+  investor          User              @relation(fields: [investorId], references: [id], onDelete: Cascade)
+
+  @@unique([investmentRequestId, investorId])
+  @@map("investor_interests")
+}

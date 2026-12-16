@@ -3,5 +3,7 @@ dist/
 *.tsbuildinfo
 .env
 .env.*
-!.env.example
 coverage/
+.env.example
+# Prisma client is generated on npm install (postinstall)
+apps/*/src/generated/
