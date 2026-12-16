@@ -1,6 +1,10 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 
 export const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
+
+/** Keyed hash: a leaked DB alone is not enough to brute-force short codes. */
+export const hmacSha256 = (secret: string, value: string): string =>
+  createHmac("sha256", secret).update(value).digest("hex");
 
 /** URL-safe random token, e.g. for refresh tokens. */
 export const randomToken = (bytes = 32): string => randomBytes(bytes).toString("base64url");

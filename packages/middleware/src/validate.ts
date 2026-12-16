@@ -22,7 +22,10 @@ export const validate =
       if (!schema) continue;
       const result = schema.safeParse(req[key]);
       if (!result.success) {
-        issues.push(...result.error.issues.map((i) => ({ ...i, location: key })));
+        // Only what a form needs; internal details (regex patterns, etc.) are not echoed back.
+        issues.push(
+          ...result.error.issues.map((i) => ({ location: key, path: i.path, code: i.code, message: i.message })),
+        );
         continue;
       }
       if (key === "query") res.locals.query = result.data;

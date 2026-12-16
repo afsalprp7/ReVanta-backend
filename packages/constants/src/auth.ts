@@ -12,6 +12,10 @@ export const TOKEN_TTL = {
 
 export const OTP = {
   LENGTH: 6,
-  TTL_SECONDS: 5 * 60,
+  TTL_SECONDS: 10 * 60,
+  /** Wrong guesses allowed per code before it is burned. */
   MAX_ATTEMPTS: 5,
+  /** Codes one email can request per window. */
+  MAX_REQUESTS_PER_WINDOW: 3,
+  REQUEST_WINDOW_SECONDS: 15 * 60,
 } as const;

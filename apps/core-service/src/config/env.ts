@@ -11,6 +11,10 @@ const envSchema = z.object({
     .min(1)
     .transform((v) => v.split(",").map((o) => o.trim()).filter(Boolean)),
   DATABASE_URL: z.string().startsWith("postgresql://"),
+
+  // Auth: long random strings, different per environment, never committed.
+  JWT_ACCESS_SECRET: z.string().min(32, "must be at least 32 characters"),
+  OTP_SECRET: z.string().min(32, "must be at least 32 characters"),
 });
 
 const parsed = envSchema.safeParse(process.env);
