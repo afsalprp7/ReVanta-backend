@@ -3,7 +3,7 @@ import { logger } from "@revanta/logger";
 import { sha256 } from "@revanta/utils";
 import { prisma } from "../../config/database";
 import { sendOtpEmail } from "../../lib/mailer";
-import { AccountStatus, OtpPurpose } from "../../generated/prisma/client";
+import { AccountStatus, OtpPurpose, type UserRole } from "../../generated/prisma/client";
 import { consumeOtp, createOtp } from "./otp.service";
 import { createRefreshToken, issueTokens, signAccessToken, type IssuedTokens } from "./token.service";
 import type { RequestOtpInput, VerifyOtpInput } from "./auth.schema";
@@ -18,7 +18,7 @@ export interface PublicUser {
   id: string;
   email: string;
   name: string | null;
-  roles: string[];
+  roles: UserRole[];
 }
 
 export interface LoginResult {
