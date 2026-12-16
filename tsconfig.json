@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "target": "es2022",
+    "lib": ["es2022"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true,
+    "sourceMap": true,
+    "paths": {
+      "@revanta/logger": ["./packages/logger/src"],
+      "@revanta/errors": ["./packages/errors/src"],
+      "@revanta/response": ["./packages/response/src"],
+      "@revanta/constants": ["./packages/constants/src"],
+      "@revanta/types": ["./packages/types/src"],
+      "@revanta/utils": ["./packages/utils/src"],
+      "@revanta/middleware": ["./packages/middleware/src"]
+    }
+  }
+}

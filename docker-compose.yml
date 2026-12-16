@@ -1,0 +1,44 @@
+# Local development services for Re-Vanta.
+# Start:  docker compose up -d
+# Stop:   docker compose down          (data is kept in volumes)
+# Reset:  docker compose down -v       (DELETES all local data)
+
+name: revanta
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: revanta-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-revanta}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-revanta_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-revanta}
+    ports:
+      - "127.0.0.1:5432:5432" # only reachable from this computer
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-revanta} -d ${POSTGRES_DB:-revanta}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: revanta-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-revanta_dev_redis}"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-revanta_dev_redis}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,19 @@
+{
+  "name": "revanta-backend",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @revanta/core-service",
+    "build": "npm run build -w @revanta/core-service",
+    "start": "npm run start -w @revanta/core-service",
+    "typecheck": "npm run typecheck -w @revanta/core-service",
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
