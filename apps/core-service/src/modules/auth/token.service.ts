@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
-import { TOKEN_TTL } from "@revanta/constants";
+import { TOKEN_TTL, USER_ROLES } from "@revanta/constants";
+import { AppError, ERROR_CODES } from "@revanta/errors";
+import type { AuthUser } from "@revanta/types";
 import { randomToken, sha256 } from "@revanta/utils";
 import { prisma } from "../../config/database";
 import { env } from "../../config/env";
@@ -28,6 +30,37 @@ export const signAccessToken = (user: { id: string; email: string; roles: UserRo
     audience: JWT_AUDIENCE,
     expiresIn: TOKEN_TTL.ACCESS_SECONDS,
   });
+
+const ROLE_VALUES = new Set<string>(Object.values(USER_ROLES));
+
+/**
+ * Verifies the access JWT. Only HS256 is accepted (blocks "alg: none" / algorithm-swap tricks).
+ * TOKEN_EXPIRED tells the frontend to call /auth/refresh; anything else means "log in again".
+ */
+export const verifyAccessToken = (token: string): AuthUser => {
+  let payload: jwt.JwtPayload | string;
+  try {
+    payload = jwt.verify(token, env.JWT_ACCESS_SECRET, {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+    });
+  } catch (err) {
+    if (err instanceof jwt.TokenExpiredError) throw new AppError(ERROR_CODES.TOKEN_EXPIRED);
+    throw new AppError(ERROR_CODES.INVALID_TOKEN);
+  }
+
+  const { sub, email, roles } = payload as jwt.JwtPayload;
+  if (
+    typeof sub !== "string" ||
+    typeof email !== "string" ||
+    !Array.isArray(roles) ||
+    !roles.every((r) => typeof r === "string" && ROLE_VALUES.has(r))
+  ) {
+    throw new AppError(ERROR_CODES.INVALID_TOKEN);
+  }
+  return { id: sub, email, roles: roles as AuthUser["roles"] };
+};
 
 /**
  * Long-lived random refresh token (30 days). Only its SHA-256 hash is stored, so a DB leak

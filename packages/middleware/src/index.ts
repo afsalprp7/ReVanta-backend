@@ -1,4 +1,4 @@
 export { validate } from "./validate";
 export { createRateLimiter, globalRateLimiter } from "./rate-limit";
 export { originCheck } from "./origin-check";
-// Step 2 adds: authenticate, requireRole, authenticateAdmin, ipAllowlist, requireAdminRole
+// Auth guards (authenticate, requireRole) live in core-service/src/middleware: they need its JWT secret.
