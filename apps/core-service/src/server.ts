@@ -2,9 +2,11 @@ import { env } from "./config/env";
 import { logger } from "@revanta/logger";
 import app from "./app";
 import { connectDatabase, disconnectDatabase } from "./config/database";
+import { checkEmailConnection } from "./lib/mailer";
 
 const startServer = async (): Promise<void> => {
   await connectDatabase();
+  await checkEmailConnection();
   // Later: cron jobs.
 
   const server = app.listen(env.PORT, "0.0.0.0", () => {
