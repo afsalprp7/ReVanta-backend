@@ -17,11 +17,13 @@
     "db:seed": "dotenv -e .env.development -- prisma db seed",
     "db:reset": "dotenv -e .env.development -- prisma migrate reset",
     "db:studio": "dotenv -e .env.development -- prisma studio",
+    "admin:allow-ip": "dotenv -e .env.development -- tsx prisma/scripts/allow-ip.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",

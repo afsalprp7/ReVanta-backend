@@ -3,10 +3,12 @@
  * so prices/names edited by admins are never overwritten.
  * Run: npm run db:seed   (also runs after `npm run db:reset`)
  *
- * The first SUPER_ADMIN is added in Step 2 (auth).
+ * Also creates the first SUPER_ADMIN from SEED_SUPER_ADMIN_* in the env file
+ * (only if that admin does not exist yet: a changed password is never overwritten).
  */
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type PlanCode, type Unit } from "../src/generated/prisma/client";
+import { hashPassword, MIN_ADMIN_PASSWORD_LENGTH } from "../src/lib/password";
 
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
@@ -75,11 +77,63 @@ const seedPlans = async () => {
   }
 };
 
+/** Creates the first super admin. Nobody can sign up as an admin from the website. */
+const seedSuperAdmin = async () => {
+  const email = (process.env.SEED_SUPER_ADMIN_EMAIL ?? "").trim().toLowerCase();
+  const name = (process.env.SEED_SUPER_ADMIN_NAME ?? "").trim() || "Super Admin";
+  const password = process.env.SEED_SUPER_ADMIN_PASSWORD ?? "";
+
+  if (!email) {
+    console.log("- Super admin skipped: SEED_SUPER_ADMIN_EMAIL is empty");
+    return;
+  }
+
+  const existing = await prisma.admin.findUnique({ where: { email } });
+  if (existing) {
+    console.log(`- Super admin already exists: ${email} (not changed)`);
+    return;
+  }
+
+  if (password.length < MIN_ADMIN_PASSWORD_LENGTH) {
+    throw new Error(`SEED_SUPER_ADMIN_PASSWORD must be at least ${MIN_ADMIN_PASSWORD_LENGTH} characters`);
+  }
+
+  const admin = await prisma.admin.create({
+    data: { email, name, role: "SUPER_ADMIN", passwordHash: await hashPassword(password) },
+  });
+  await prisma.auditLog.create({
+    data: { adminId: admin.id, action: "ADMIN_CREATED_BY_SEED", targetType: "admin", targetId: admin.id },
+  });
+  console.log(`✔ Super admin created: ${email}`);
+  console.log("  You can now remove SEED_SUPER_ADMIN_PASSWORD from the env file.");
+};
+
+/** In development, allow admin login from this computer. Production IPs are added with admin:allow-ip. */
+const seedDevAdminIps = async () => {
+  if (process.env.NODE_ENV === "production") {
+    return;
+  }
+  for (const ip of ["127.0.0.1", "::1"]) {
+    await prisma.adminIpAllowlist.upsert({
+      where: { ipOrCidr: ip },
+      update: {},
+      create: { ipOrCidr: ip, label: "This computer (development)" },
+    });
+  }
+};
+
 const main = async () => {
   await seedCategories(CATEGORIES);
   await seedPlans();
-  const [categories, plans] = await Promise.all([prisma.category.count(), prisma.plan.count()]);
-  console.log(`✔ Seed done: ${categories} categories, ${plans} plans`);
+  await seedSuperAdmin();
+  await seedDevAdminIps();
+  const [categories, plans, admins, ips] = await Promise.all([
+    prisma.category.count(),
+    prisma.plan.count(),
+    prisma.admin.count(),
+    prisma.adminIpAllowlist.count(),
+  ]);
+  console.log(`✔ Seed done: ${categories} categories, ${plans} plans, ${admins} admins, ${ips} allowed admin IPs`);
 };
 
 main()
