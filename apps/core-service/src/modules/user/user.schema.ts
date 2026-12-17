@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INDIAN_PHONE_REGEX, KERALA_DISTRICTS, KERALA_MAP_BOX } from "@revanta/constants";
 
 /**
  * A person's display name, in any script (Malayalam included).
@@ -24,3 +25,38 @@ export const onboardingSchema = z
   .strict();
 
 export type OnboardingInput = z.infer<typeof onboardingSchema>;
+
+/**
+ * An Indian mobile number. People type it many ways ("98470 12345", "+91-9847012345"),
+ * so we remove spaces and dashes, check it, and always save it as +91XXXXXXXXXX.
+ */
+const indianPhone = z
+  .string()
+  .transform((v) => v.replace(/[\s-]/g, ""))
+  .pipe(z.string().regex(INDIAN_PHONE_REGEX, "Enter a valid 10-digit mobile number"))
+  .transform((v) => `+91${v.slice(-10)}`);
+
+/** A point on the map. Must be inside Kerala. */
+const OUTSIDE_KERALA = "This location is outside Kerala";
+const keralaPoint = z
+  .object({
+    lat: z.number().min(KERALA_MAP_BOX.minLat, OUTSIDE_KERALA).max(KERALA_MAP_BOX.maxLat, OUTSIDE_KERALA),
+    lng: z.number().min(KERALA_MAP_BOX.minLng, OUTSIDE_KERALA).max(KERALA_MAP_BOX.maxLng, OUTSIDE_KERALA),
+  })
+  .strict();
+
+/**
+ * PATCH /users/me/profile. Send only what you want to change.
+ * location: null removes the saved location.
+ */
+export const profileSchema = z
+  .object({
+    phone: indianPhone.optional(),
+    whatsappEnabled: z.boolean().optional(),
+    district: z.enum(KERALA_DISTRICTS, "Choose a district in Kerala").optional(),
+    location: keralaPoint.nullable().optional(),
+  })
+  .strict()
+  .refine((body) => Object.keys(body).length > 0, "Nothing to update");
+
+export type ProfileInput = z.infer<typeof profileSchema>;

@@ -2,7 +2,7 @@ import { AppError, ERROR_CODES } from "@revanta/errors";
 import { prisma } from "../../config/database";
 import { AccountStatus, UserRole } from "../../generated/prisma/client";
 import { getMe } from "../auth/auth.service";
-import type { OnboardingInput, OnboardingIntent } from "./user.schema";
+import type { OnboardingInput, OnboardingIntent, ProfileInput } from "./user.schema";
 
 /**
  * Everyone keeps SELLER (anyone can sell scrap). A shop role says "this account runs a shop";
@@ -33,4 +33,66 @@ export const completeOnboarding = async (userId: string, { name, intent }: Onboa
   }
 
   return getMe(userId);
+};
+
+/** What the profile page shows. location is null until the user picks a point on the map. */
+export interface Profile {
+  phone: string | null;
+  whatsappEnabled: boolean;
+  district: string | null;
+  location: { lat: number; lng: number } | null;
+}
+
+/** Reads the profile. The map point is stored in a PostGIS column, so it is read with plain SQL. */
+export const getProfile = async (userId: string): Promise<Profile> => {
+  await getMe(userId); // throws if the account is gone or suspended
+
+  const rows = await prisma.$queryRaw<
+    { phone: string | null; whatsappEnabled: boolean; district: string | null; lat: number | null; lng: number | null }[]
+  >`
+    SELECT phone,
+           whatsapp_enabled AS "whatsappEnabled",
+           district,
+           ST_Y(location::geometry) AS lat,
+           ST_X(location::geometry) AS lng
+    FROM users
+    WHERE id = ${userId}::uuid
+  `;
+  const row = rows[0];
+  if (!row) throw new AppError(ERROR_CODES.UNAUTHORIZED);
+
+  return {
+    phone: row.phone,
+    whatsappEnabled: row.whatsappEnabled,
+    district: row.district,
+    location: row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null,
+  };
+};
+
+/** Saves only the fields that were sent, then returns the full profile. */
+export const updateProfile = async (userId: string, input: ProfileInput): Promise<Profile> => {
+  await getMe(userId); // throws if the account is gone or suspended
+
+  // Both saves happen together: if one fails, nothing is saved.
+  await prisma.$transaction(async (tx) => {
+    // 1. Normal fields
+    await tx.user.update({
+      where: { id: userId },
+      data: { phone: input.phone, whatsappEnabled: input.whatsappEnabled, district: input.district },
+    });
+
+    // 2. The map point (only if it was sent). Note: PostGIS takes longitude first, then latitude.
+    if (input.location === null) {
+      await tx.$executeRaw`UPDATE users SET location = NULL WHERE id = ${userId}::uuid`;
+    } else if (input.location) {
+      const { lat, lng } = input.location;
+      await tx.$executeRaw`
+        UPDATE users
+        SET location = ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
+        WHERE id = ${userId}::uuid
+      `;
+    }
+  });
+
+  return getProfile(userId);
 };
