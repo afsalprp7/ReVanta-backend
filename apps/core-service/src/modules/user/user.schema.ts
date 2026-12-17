@@ -46,8 +46,18 @@ const keralaPoint = z
   .strict();
 
 /**
+ * Short name of a place, e.g. "Pattambi, Palakkad" (English or Malayalam).
+ * Shop owners will see it, so the same safety rule as names: no < > or hidden characters.
+ */
+const placeName = z
+  .string()
+  .transform((v) => v.trim().replace(/\s+/g, " "))
+  .pipe(z.string().min(2, "Place name is too short").max(120, "Place name is too long").regex(NAME_REGEX, "Place name has invalid characters"));
+
+/**
  * PATCH /users/me/profile. Send only what you want to change.
- * location: null removes the saved location.
+ * location: null removes the saved location (and its place name).
+ * placeName is the name of the location, so it is only accepted together with a location.
  */
 export const profileSchema = z
   .object({
@@ -55,8 +65,13 @@ export const profileSchema = z
     whatsappEnabled: z.boolean().optional(),
     district: z.enum(KERALA_DISTRICTS, "Choose a district in Kerala").optional(),
     location: keralaPoint.nullable().optional(),
+    placeName: placeName.nullable().optional(),
   })
   .strict()
-  .refine((body) => Object.keys(body).length > 0, "Nothing to update");
+  .refine((body) => Object.keys(body).length > 0, "Nothing to update")
+  .refine((body) => body.placeName === undefined || body.location !== undefined, {
+    message: "Send placeName together with location",
+    path: ["placeName"],
+  });
 
 export type ProfileInput = z.infer<typeof profileSchema>;

@@ -41,6 +41,8 @@ export interface Profile {
   whatsappEnabled: boolean;
   district: string | null;
   location: { lat: number; lng: number } | null;
+  /** e.g. "Pattambi, Palakkad". null if not known. */
+  placeName: string | null;
 }
 
 /** Reads the profile. The map point is stored in a PostGIS column, so it is read with plain SQL. */
@@ -48,11 +50,19 @@ export const getProfile = async (userId: string): Promise<Profile> => {
   await getMe(userId); // throws if the account is gone or suspended
 
   const rows = await prisma.$queryRaw<
-    { phone: string | null; whatsappEnabled: boolean; district: string | null; lat: number | null; lng: number | null }[]
+    {
+      phone: string | null;
+      whatsappEnabled: boolean;
+      district: string | null;
+      placeName: string | null;
+      lat: number | null;
+      lng: number | null;
+    }[]
   >`
     SELECT phone,
            whatsapp_enabled AS "whatsappEnabled",
            district,
+           place_name AS "placeName",
            ST_Y(location::geometry) AS lat,
            ST_X(location::geometry) AS lng
     FROM users
@@ -66,6 +76,7 @@ export const getProfile = async (userId: string): Promise<Profile> => {
     whatsappEnabled: row.whatsappEnabled,
     district: row.district,
     location: row.lat !== null && row.lng !== null ? { lat: row.lat, lng: row.lng } : null,
+    placeName: row.placeName,
   };
 };
 
@@ -81,14 +92,19 @@ export const updateProfile = async (userId: string, input: ProfileInput): Promis
       data: { phone: input.phone, whatsappEnabled: input.whatsappEnabled, district: input.district },
     });
 
-    // 2. The map point (only if it was sent). Note: PostGIS takes longitude first, then latitude.
+    // 2. The map point and its place name (only if a location was sent).
+    //    A new location always replaces the old place name (or clears it if no name was sent),
+    //    so the name never belongs to a different place.
+    //    Note: PostGIS takes longitude first, then latitude.
     if (input.location === null) {
-      await tx.$executeRaw`UPDATE users SET location = NULL WHERE id = ${userId}::uuid`;
+      await tx.$executeRaw`UPDATE users SET location = NULL, place_name = NULL WHERE id = ${userId}::uuid`;
     } else if (input.location) {
       const { lat, lng } = input.location;
+      const name = input.placeName ?? null;
       await tx.$executeRaw`
         UPDATE users
-        SET location = ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
+        SET location = ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
+            place_name = ${name}
         WHERE id = ${userId}::uuid
       `;
     }

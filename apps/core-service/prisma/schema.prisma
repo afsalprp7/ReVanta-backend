@@ -161,6 +161,8 @@ model User {
   whatsappEnabled  Boolean       @default(true) @map("whatsapp_enabled")
   district         String?
   location         Unsupported("geography(Point,4326)")?
+  /// Short name of the place on the map, e.g. "Pattambi, Palakkad". Saved together with location.
+  placeName        String?       @map("place_name")
   roles            UserRole[]    @default([SELLER])
   status           AccountStatus @default(ACTIVE)
   createdByAdminId String?       @map("created_by_admin_id") @db.Uuid
