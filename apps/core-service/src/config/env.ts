@@ -4,6 +4,9 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
   SERVICE_NAME: z.string().default("core-service"),
+  // How many proxies sit in front of the server (Render = 1). 0 on your own computer:
+  // then the X-Forwarded-For header is ignored, so nobody can fake their IP address.
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   APP_URL: z.url(),
   API_URL: z.url(),
   CORS_ORIGINS: z

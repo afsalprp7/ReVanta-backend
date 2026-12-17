@@ -10,6 +10,12 @@ export const TOKEN_TTL = {
   ADMIN_SECONDS: 8 * 60 * 60,
 } as const;
 
+export const ADMIN_LOGIN = {
+  /** Wrong passwords in a row before the admin account is locked. */
+  MAX_FAILED_LOGINS: 5,
+  LOCK_MINUTES: 15,
+} as const;
+
 export const OTP = {
   LENGTH: 6,
   TTL_SECONDS: 10 * 60,

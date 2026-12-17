@@ -13,8 +13,9 @@ import routes from "./routes";
 
 const app = express();
 
-// Behind one proxy (Render / nginx) — needed for correct client IPs in rate limits & IP allowlist.
-app.set("trust proxy", 1);
+// Number of proxies in front of us (see TRUST_PROXY in env.ts). Gives the real visitor IP
+// for rate limits and the admin IP check, without letting anyone fake it.
+app.set("trust proxy", env.TRUST_PROXY);
 app.disable("x-powered-by");
 
 app.use(createHttpLogger(logger));

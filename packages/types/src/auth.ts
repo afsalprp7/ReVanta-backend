@@ -9,5 +9,6 @@ export interface AuthUser {
 export interface AuthAdmin {
   id: string;
   email: string;
+  name: string;
   role: AdminRole;
 }
