@@ -154,24 +154,25 @@ enum InterestStatus {
 // ───────────────────────── Accounts & auth ─────────────────────────
 
 model User {
-  id               String        @id @default(uuid(7)) @db.Uuid
-  email            String        @unique
+  id               String                                @id @default(uuid(7)) @db.Uuid
+  email            String                                @unique
   name             String?
   phone            String?
-  whatsappEnabled  Boolean       @default(true) @map("whatsapp_enabled")
+  whatsappEnabled  Boolean                               @default(true) @map("whatsapp_enabled")
   district         String?
   location         Unsupported("geography(Point,4326)")?
   /// Short name of the place on the map, e.g. "Pattambi, Palakkad". Saved together with location.
-  placeName        String?       @map("place_name")
-  roles            UserRole[]    @default([SELLER])
-  status           AccountStatus @default(ACTIVE)
-  createdByAdminId String?       @map("created_by_admin_id") @db.Uuid
-  createdAt        DateTime      @default(now()) @map("created_at")
-  updatedAt        DateTime      @updatedAt @map("updated_at")
+  placeName        String?                               @map("place_name")
+  roles            UserRole[]                            @default([SELLER])
+  status           AccountStatus                         @default(ACTIVE)
+  createdByAdminId String?                               @map("created_by_admin_id") @db.Uuid
+  createdAt        DateTime                              @default(now()) @map("created_at")
+  updatedAt        DateTime                              @updatedAt @map("updated_at")
 
   createdByAdmin      Admin?             @relation("AdminCreatedUsers", fields: [createdByAdminId], references: [id], onDelete: SetNull)
   refreshTokens       RefreshToken[]
-  shops               Shop[]
+  /// One shop per person for now (shops.owner_id is unique).
+  shop                Shop?
   listings            Listing[]
   contactClicksSent   ContactClick[]     @relation("ContactFrom")
   contactClicksRecv   ContactClick[]     @relation("ContactTo")
@@ -224,26 +225,26 @@ model RefreshToken {
 }
 
 model Admin {
-  id             String        @id @default(uuid(7)) @db.Uuid
-  email          String        @unique
-  name           String
-  passwordHash   String        @map("password_hash")
-  role           AdminRole     @default(SUPPORT)
-  status         AccountStatus @default(ACTIVE)
-  failedLogins   Int           @default(0) @map("failed_logins")
-  lockedUntil    DateTime?     @map("locked_until")
-  lastLoginAt    DateTime?     @map("last_login_at")
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
+  id           String        @id @default(uuid(7)) @db.Uuid
+  email        String        @unique
+  name         String
+  passwordHash String        @map("password_hash")
+  role         AdminRole     @default(SUPPORT)
+  status       AccountStatus @default(ACTIVE)
+  failedLogins Int           @default(0) @map("failed_logins")
+  lockedUntil  DateTime?     @map("locked_until")
+  lastLoginAt  DateTime?     @map("last_login_at")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
 
-  refreshTokens      RefreshToken[]
-  createdUsers       User[]              @relation("AdminCreatedUsers")
-  ipAllowlistAdded   AdminIpAllowlist[]
-  auditLogs          AuditLog[]
-  shopsVerified      Shop[]              @relation("ShopVerifiedBy")
-  reportsHandled     Report[]
-  joinRequests       JoinRequest[]
-  investmentReviews  InvestmentRequest[]
+  refreshTokens     RefreshToken[]
+  createdUsers      User[]              @relation("AdminCreatedUsers")
+  ipAllowlistAdded  AdminIpAllowlist[]
+  auditLogs         AuditLog[]
+  shopsVerified     Shop[]              @relation("ShopVerifiedBy")
+  reportsHandled    Report[]
+  joinRequests      JoinRequest[]
+  investmentReviews InvestmentRequest[]
 
   @@map("admins")
 }
@@ -281,25 +282,27 @@ model AuditLog {
 // ─────────────────────────────── Shops ───────────────────────────────
 
 model Shop {
-  id              String                                @id @default(uuid(7)) @db.Uuid
-  ownerId         String                                @map("owner_id") @db.Uuid
+  id              String                               @id @default(uuid(7)) @db.Uuid
+  ownerId         String                               @unique @map("owner_id") @db.Uuid
   type            ShopType
   name            String
   address         String
   district        String
   location        Unsupported("geography(Point,4326)")
-  serviceRadiusKm Int                                   @default(10) @map("service_radius_km")
-  hasVehicle      Boolean                               @default(false) @map("has_vehicle")
-  vehicleTypes    String[]                              @map("vehicle_types")
-  workingHours    Json?                                 @map("working_hours")
-  showPhone       Boolean                               @default(true) @map("show_phone")
-  verified        Boolean                               @default(false)
-  verifiedById    String?                               @map("verified_by") @db.Uuid
-  verifiedAt      DateTime?                             @map("verified_at")
-  ratingAvg       Decimal                               @default(0) @map("rating_avg") @db.Decimal(3, 2)
-  ratingCount     Int                                   @default(0) @map("rating_count")
-  createdAt       DateTime                              @default(now()) @map("created_at")
-  updatedAt       DateTime                              @updatedAt @map("updated_at")
+  /// Short name of the place on the map, e.g. "Pattambi, Palakkad".
+  placeName       String?                              @map("place_name")
+  serviceRadiusKm Int                                  @default(10) @map("service_radius_km")
+  hasVehicle      Boolean                              @default(false) @map("has_vehicle")
+  vehicleTypes    String[]                             @map("vehicle_types")
+  workingHours    Json?                                @map("working_hours")
+  showPhone       Boolean                              @default(true) @map("show_phone")
+  verified        Boolean                              @default(false)
+  verifiedById    String?                              @map("verified_by") @db.Uuid
+  verifiedAt      DateTime?                            @map("verified_at")
+  ratingAvg       Decimal                              @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  ratingCount     Int                                  @default(0) @map("rating_count")
+  createdAt       DateTime                             @default(now()) @map("created_at")
+  updatedAt       DateTime                             @updatedAt @map("updated_at")
 
   owner              User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   verifiedBy         Admin?              @relation("ShopVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
@@ -314,7 +317,6 @@ model Shop {
   investmentRequests InvestmentRequest[]
 
   @@index([location], type: Gist)
-  @@index([ownerId])
   @@index([district, type, verified])
   @@map("shops")
 }
@@ -397,26 +399,26 @@ model PriceBoard {
 }
 
 model Listing {
-  id           String                                @id @default(uuid(7)) @db.Uuid
+  id           String                               @id @default(uuid(7)) @db.Uuid
   /// Short human code shown to users, e.g. RV1234
-  code         Int                                   @unique @default(autoincrement())
-  sellerId     String                                @map("seller_id") @db.Uuid
-  shopId       String?                               @map("shop_id") @db.Uuid
-  market       Market                                @default(LOCAL)
-  mode         ListingMode                           @default(OFFERS)
-  categoryId   String                                @map("category_id") @db.Uuid
+  code         Int                                  @unique @default(autoincrement())
+  sellerId     String                               @map("seller_id") @db.Uuid
+  shopId       String?                              @map("shop_id") @db.Uuid
+  market       Market                               @default(LOCAL)
+  mode         ListingMode                          @default(OFFERS)
+  categoryId   String                               @map("category_id") @db.Uuid
   title        String
   description  String?
-  approxWeight Decimal?                              @map("approx_weight") @db.Decimal(10, 2)
-  unit         Unit                                  @default(KG)
+  approxWeight Decimal?                             @map("approx_weight") @db.Decimal(10, 2)
+  unit         Unit                                 @default(KG)
   grade        String?
   location     Unsupported("geography(Point,4326)")
   district     String
-  pickupTime   String?                               @map("pickup_time")
-  status       ListingStatus                         @default(OPEN)
-  expiresAt    DateTime                              @map("expires_at")
-  createdAt    DateTime                              @default(now()) @map("created_at")
-  updatedAt    DateTime                              @updatedAt @map("updated_at")
+  pickupTime   String?                              @map("pickup_time")
+  status       ListingStatus                        @default(OPEN)
+  expiresAt    DateTime                             @map("expires_at")
+  createdAt    DateTime                             @default(now()) @map("created_at")
+  updatedAt    DateTime                             @updatedAt @map("updated_at")
 
   seller        User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   shop          Shop?          @relation(fields: [shopId], references: [id], onDelete: SetNull)
